@@ -1,0 +1,12 @@
+{
+  "otx_input": "..\\otx_fetcher\\initial_output\\otx_pulses.jsonl",
+  "enriched_input": "..\\otx_enricher\\output\\otx_enriched_v1.json",
+  "mitre_input": "..\\mitre\\output\\mitre_attacks.json",
+  "output_dir": "output",
+  "min_class_support": 3,
+  "top_n_suggestions": 10,
+  "random_test_size": 0.15,
+  "random_valid_size": 0.15,
+  "temporal_train_size": 0.7,
+  "temporal_valid_size": 0.15
+}

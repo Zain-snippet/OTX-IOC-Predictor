@@ -1,0 +1,17 @@
+# Output / generated artifacts
+output/
+*.pkl
+*.parquet
+*.jsonl
+*.tmp
+
+# Enricher-derived data (not code)
+classes.json
+ioc_corpus.json
+
+# Python
+__pycache__/
+*.pyc
+
+# Notebook checkpoints
+.ipynb_checkpoints/
