@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 
 import joblib
 import numpy as np
+import scipy.sparse as sp
 
 from prepare_dataset import FEATURE_COLUMNS, TEXT_FIELDS, pulse_features
 
@@ -205,12 +206,21 @@ def predict_pulse(pulse, model, classes, corpus, mitre, cfg):
     text = " ".join((pulse.get(f) or "") for f in TEXT_FIELDS)
     counts, known = _indicator_type_counts(pulse)
 
-    import pandas as pd
-    row_df = pd.DataFrame([{
-        "text": text,
-        **{c: counts.get(c, 0) for c in model["numeric_cols"]},
-    }])
-    X = model["prep"].transform(row_df)
+    numeric = [[counts.get(c, 0) for c in model["numeric_cols"]]]
+    if "vectorizer" in model and "scaler" in model:
+        import pandas as pd
+        X_text = model["vectorizer"].transform([text])
+        num_df = pd.DataFrame(numeric, columns=model["numeric_cols"])
+        X_num = model["scaler"].transform(num_df)
+        X = sp.hstack([X_text, sp.csr_matrix(X_num)]).tocsr()
+    else:
+        # backward-compatible: old model bundled the ColumnTransformer as 'prep'
+        import pandas as pd
+        row_df = pd.DataFrame([{
+            "text": text,
+            **{c: counts.get(c, 0) for c in model["numeric_cols"]},
+        }])
+        X = model["prep"].transform(row_df)
 
     group_cols = model["group_columns"]
     soft_cols = model["software_columns"]
