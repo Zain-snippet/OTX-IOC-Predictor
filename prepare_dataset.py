@@ -16,6 +16,7 @@ Requires: pandas, numpy, joblib, pyarrow (or fastparquet for parquet output).
 
 import json
 import os
+import re
 from datetime import datetime
 
 import numpy as np
@@ -43,7 +44,34 @@ IOC_TYPES = [
     "BitcoinAddress",
 ]
 
-TEXT_FIELDS = ["name", "description", "adversary"]
+# The adversary field is the LABEL SOURCE (the enricher assigned the group from
+# it), so it must never be a text feature - that is textbook target leakage.
+# Only analyst-written prose that a real incomplete pulse would contain.
+TEXT_FIELDS = ["name", "description"]
+
+# Names of known groups/software are also stamped into descriptions by analysts
+# (103/137 labeled pulses name their own group). Scrub them from the text so the
+# model cannot learn "the name appears -> predict the name".
+NAME_PLACEHOLDER = "[REDACTED]"
+
+
+def build_name_scrubber(classes):
+    """Compile a regex that redacts known group/software names from text."""
+    names = [
+        c["name"] for kind in ("groups", "software") for c in classes[kind]
+        if c.get("name")
+    ]
+    if not names:
+        return None
+    names = sorted(set(names), key=len, reverse=True)
+    pattern = r"\b(" + "|".join(re.escape(n) for n in names) + r")\b"
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def scrub_text(text, scrubber):
+    if not scrubber:
+        return text
+    return scrubber.sub(NAME_PLACEHOLDER, text)
 
 
 def load_config():
@@ -208,6 +236,7 @@ def main():
           f"{len(classes['groups'])} groups, {len(classes['software'])} software")
 
     pulse_labels = _invert_labels(enriched)
+    scrubber = build_name_scrubber(classes)
 
     rows = []
     for pulse in pulses:
@@ -216,7 +245,9 @@ def main():
         labels = pulse_labels.get(pid, {})
         row = {"pulse_id": pid}
         for field in TEXT_FIELDS:
-            row[field] = (pulse.get(field) or "")
+            row[field] = scrub_text((pulse.get(field) or ""), scrubber)
+        # adversary kept as metadata only - never in TEXT_FIELDS (label source)
+        row["adversary"] = pulse.get("adversary") or ""
         # raw indicator values per type, for masked-IOC evaluation
         raw_by_type = {}
         for ind in pulse.get("indicators") or []:
@@ -243,7 +274,7 @@ def main():
         rows.append(row)
 
     df = pd.DataFrame(rows, columns=(
-        ["pulse_id"] + TEXT_FIELDS + ["indicators_json"] + FEATURE_COLUMNS
+        ["pulse_id"] + TEXT_FIELDS + ["adversary"] + ["indicators_json"] + FEATURE_COLUMNS
         + _class_columns(classes, "groups") + _class_columns(classes, "software")
         + ["created", "created_dt"]
     ))

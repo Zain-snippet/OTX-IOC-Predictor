@@ -31,7 +31,8 @@ import joblib
 import numpy as np
 import scipy.sparse as sp
 
-from prepare_dataset import FEATURE_COLUMNS, TEXT_FIELDS, pulse_features
+from prepare_dataset import (FEATURE_COLUMNS, TEXT_FIELDS, pulse_features,
+                             build_name_scrubber, scrub_text)
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_DIR = os.path.join(APP_DIR, "output")
@@ -202,9 +203,10 @@ def _indicator_type_counts(pulse):
     return counts, known
 
 
-def predict_pulse(pulse, model, classes, corpus, mitre, cfg):
+def predict_pulse(pulse, model, classes, corpus, mitre, cfg, scrubber=None):
     """Complete a single incomplete pulse."""
     text = " ".join((pulse.get(f) or "") for f in TEXT_FIELDS)
+    text = scrub_text(text, scrubber)
     counts, known = _indicator_type_counts(pulse)
 
     numeric = [[counts.get(c, 0) for c in model["numeric_cols"]]]
@@ -336,7 +338,11 @@ def main():
     pulses = load_pulses(input_path)
     print(f"Loaded {len(pulses)} pulse(s)")
 
-    results = [predict_pulse(p, model, classes, corpus, mitre, cfg) for p in pulses]
+    # scrubber must match training-time text preprocessing exactly
+    scrubber = build_name_scrubber(classes)
+
+    results = [predict_pulse(p, model, classes, corpus, mitre, cfg, scrubber)
+               for p in pulses]
 
     doc = {
         "generated": utc_now_iso(),
