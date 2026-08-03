@@ -5,6 +5,8 @@
   "output_dir": "output",
   "min_class_support": 3,
   "top_n_suggestions": 10,
+  "max_entities": 5,
+  "min_confidence": 0.3,
   "random_test_size": 0.15,
   "random_valid_size": 0.15,
   "temporal_train_size": 0.7,

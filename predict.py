@@ -45,6 +45,7 @@ DEFAULT_CONFIG = {
     "output_file": "predictions",
     "top_n_suggestions": 10,
     "max_entities": 5,
+    "min_confidence": 0.05,
 }
 
 # tokenize for text similarity used to rank suggested IOCs
@@ -61,7 +62,7 @@ def load_config():
                 cfg.update(data)
         except Exception:
             pass
-    for key in ("top_n_suggestions", "max_entities"):
+    for key in ("top_n_suggestions", "max_entities", "min_confidence"):
         try:
             cfg[key] = float(cfg[key])
         except (TypeError, ValueError):
@@ -225,13 +226,14 @@ def predict_pulse(pulse, model, classes, corpus, mitre, cfg):
     group_cols = model["group_columns"]
     soft_cols = model["software_columns"]
     top_k = int(cfg["max_entities"])
+    min_conf = float(cfg["min_confidence"])
 
     def topk(proba, columns):
-        """Top-k classes by probability; keeps classes above a small floor."""
+        """Top-k classes above the confidence floor (abstention threshold)."""
         out = []
         for i, col in enumerate(columns):
             p = float(proba[0, i])
-            if p >= 1e-6:
+            if p >= min_conf:
                 out.append((col.split("_", 1)[1], p))
         out.sort(key=lambda x: -x[1])
         return out[:top_k]
@@ -245,6 +247,9 @@ def predict_pulse(pulse, model, classes, corpus, mitre, cfg):
         proba = model["software"].predict_proba(X)
         for entity_id, p in topk(proba, soft_cols):
             predicted.append(("software", entity_id, p))
+
+    # Abstention: if nothing clears the confidence floor, don't stamp a guess.
+    abstained = len(predicted) == 0
 
     name_of = {c["id"]: c["name"] for c in classes["groups"] + classes["software"]}
 
@@ -275,6 +280,7 @@ def predict_pulse(pulse, model, classes, corpus, mitre, cfg):
     return {
         "pulse_id": pulse.get("id"),
         "name": pulse.get("name"),
+        "abstained": abstained,
         "predicted_groups": [
             {"id": eid, "name": name_of.get(eid), "confidence": round(p, 4)}
             for kind, eid, p in predicted if kind == "group"
@@ -294,11 +300,18 @@ def predict_pulse(pulse, model, classes, corpus, mitre, cfg):
 def main():
     cfg = load_config()
     if len(sys.argv) < 2:
-        print("Usage: python predict.py <pulses.jsonl|pulses.json>")
-        sys.exit(1)
-    input_path = os.path.abspath(sys.argv[1])
+        default = os.path.join(APP_DIR, "output/pulses_incomplete.json")
+        if os.path.exists(default):
+            input_path = default
+            print(f"No input file given - using default: {input_path}")
+        else:
+            print("Usage: python predict.py <pulses.jsonl|pulses.json>")
+            sys.exit(1)
+    else:
+        input_path = os.path.abspath(sys.argv[1])
     if not os.path.exists(input_path):
         print(f"Input not found: {input_path}")
+        print("Usage: python predict.py <pulses.jsonl|pulses.json>")
         sys.exit(1)
 
     model_path = os.path.abspath(os.path.join(APP_DIR, cfg["model_file"]))
