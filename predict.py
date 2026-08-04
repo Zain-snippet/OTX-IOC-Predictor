@@ -205,8 +205,12 @@ def _indicator_type_counts(pulse):
 
 def predict_pulse(pulse, model, classes, corpus, mitre, cfg, scrubber=None):
     """Complete a single incomplete pulse."""
-    text = " ".join((pulse.get(f) or "") for f in TEXT_FIELDS)
-    text = scrub_text(text, scrubber)
+    # Scrub each text field the SAME way prepare_dataset.py does, then join -
+    # this keeps inference input byte-identical to training text so the
+    # vectorizer sees no distribution drift.
+    text = " ".join(
+        scrub_text((pulse.get(f) or ""), scrubber) for f in TEXT_FIELDS
+    )
     counts, known = _indicator_type_counts(pulse)
 
     numeric = [[counts.get(c, 0) for c in model["numeric_cols"]]]
