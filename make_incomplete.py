@@ -3,10 +3,20 @@ Build an 'incomplete' version of the real OTX pulses for testing predict.py.
 Simulates missing data: drops adversary/MITRE fields and removes a random subset
 of each pulse's IOCs (so some pulses lack domains, IPs, hashes, etc.).
 Output: output/pulses_incomplete.json
+
+IMPORTANT: by default this pulls from the FULL pulse set (the same data the
+model trains on), so any predictions on it partly read back memorized answers.
+For an honest production-style batch use --test-only, which restricts the
+source to only the test-split pulses the model has never trained on.
+
+Usage:
+    python make_incomplete.py                 # all 940 pulses (training+holdout)
+    python make_incomplete.py --test-only     # only the held-out test split
 """
 import json
 import os
 import random
+import sys
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(APP_DIR, "..", "otx_fetcher", "initial_output", "otx_pulses.jsonl")
@@ -19,6 +29,15 @@ DROP_FIELDS = [
 ]
 KEEP_FIELDS = ["id", "name", "description", "indicators"]
 
+test_only = "--test-only" in sys.argv
+if test_only:
+    import pandas as pd
+    parquet = os.path.join(APP_DIR, "output", "pulses.parquet")
+    df = pd.read_parquet(parquet)
+    test_ids = set(df[df["split_random"] == "test"]["pulse_id"].astype(str))
+    OUT = os.path.join(APP_DIR, "output", "pulses_incomplete_test.json")
+    print(f"test-only mode: restricting to {len(test_ids)} test-split pulses")
+
 rng = random.Random(42)
 
 pulses = []
@@ -27,6 +46,9 @@ with open(SRC, "r", encoding="utf-8") as fh:
         line = line.strip()
         if line:
             pulses.append(json.loads(line))
+
+if test_only:
+    pulses = [p for p in pulses if str(p.get("id")) in test_ids]
 
 out_pulses = []
 for p in pulses:
